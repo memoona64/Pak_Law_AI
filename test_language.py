@@ -24,6 +24,29 @@ class DetectLanguageTests(unittest.TestCase):
     def test_a_single_incidental_roman_urdu_like_word_does_not_flip_english(self):
         self.assertEqual(detect_language("Is there a case called State ka versus someone"), "en")
 
+    # "the" and "main" are English words too - they used to flip these to Roman Urdu.
+    def test_english_words_that_look_like_roman_urdu_do_not_flip_english(self):
+        self.assertEqual(detect_language("What are the grounds for khula?"), "en")
+        self.assertEqual(detect_language("What is the main punishment for theft?"), "en")
+        self.assertEqual(detect_language("Can my wife get khula without the husband?"), "en")
+
+    # Words Roman Urdu shares with English ("is" = this, "me" = in, "to" = then) must not count as English.
+    def test_roman_urdu_using_words_that_are_also_english_stays_roman_urdu(self):
+        self.assertEqual(detect_language("Is me kya saza hai?"), "roman_ur")
+        self.assertEqual(detect_language("mujhe to nahi pata"), "roman_ur")
+
+    # A Roman Urdu question with a few English legal words mixed in is still Roman Urdu.
+    def test_roman_urdu_with_some_english_legal_words_stays_roman_urdu(self):
+        self.assertEqual(detect_language("khula ka tareeqa kya hai"), "roman_ur")
+        self.assertEqual(
+            detect_language("mera landlord mujhe ghar se nikal raha hai, is this legal?"),
+            "roman_ur",
+        )
+        self.assertEqual(
+            detect_language("Kya talaq ke baad bachon ki custody maa ko milti hai?"),
+            "roman_ur",
+        )
+
 
 class LanguageDirectiveTests(unittest.TestCase):
     def test_urdu_directive_explicitly_forbids_switching_language(self):
@@ -38,6 +61,11 @@ class LanguageDirectiveTests(unittest.TestCase):
     def test_english_directive_is_returned_for_english_text(self):
         directive = language_directive("What is Section 302?")
         self.assertIn("English", directive)
+
+    # The exact question that was wrongly answered in Roman Urdu now gets the English instruction.
+    def test_the_khula_question_that_was_answered_in_roman_urdu_now_gets_english(self):
+        directive = language_directive("What are the grounds for khula?")
+        self.assertIn("written in English", directive)
 
 
 if __name__ == "__main__":
