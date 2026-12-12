@@ -19,16 +19,36 @@ URDU_SCRIPT_PATTERN = re.compile(r"[؀-ۿ]")
 # without needing a real language-ID model. Mirrors backend/utils/
 # detectLanguage.js's word list (kept in sync by hand, not shared code,
 # since one is Python and the other Node).
+#
+# Words that are ALSO ordinary English words are deliberately left out:
+# "the" (Roman Urdu for "were") and "main" (Roman Urdu for "I"/"in") made
+# plain English questions like "What are the grounds for khula?" get
+# answered in Roman Urdu.
 ROMAN_URDU_WORDS = {
     "kya", "hai", "hain", "nahi", "nahin", "kar", "kaise", "mera", "meri",
     "mujhe", "kyun", "raha", "rahi", "rahe", "karna", "chahta", "chahti",
-    "diya", "gaya", "wala", "wali", "ka", "ki", "ke", "ko", "se", "main",
-    "hoon", "tha", "thi", "the", "aur", "liye", "sakta", "sakti", "kaha",
+    "diya", "gaya", "wala", "wali", "ka", "ki", "ke", "ko", "se",
+    "hoon", "tha", "thi", "aur", "liye", "sakta", "sakti", "kaha",
+}
+
+# Common English function words. A question with MORE of these than Roman
+# Urdu words counts as English, so one Urdu-looking word inside an English
+# sentence can't flip the whole answer into Roman Urdu.
+#
+# Short words that Roman Urdu also uses are deliberately left out:
+# "is" (this), "me" (in), "to" (then), "a", "i" - otherwise a Roman Urdu
+# question like "Is me kya saza hai?" would be counted as English.
+ENGLISH_WORDS = {
+    "what", "are", "the", "an", "of", "for", "in", "on",
+    "can", "how", "do", "does", "my", "if", "and", "or", "this",
+    "that", "with", "under", "who", "when", "where", "why", "which", "be",
+    "will", "should", "there", "it", "you", "about", "without", "not",
 }
 
 WORD_PATTERN = re.compile(r"[a-z]+")
 
 
+# Guesses whether a question is in Urdu script, Roman Urdu or English.
 def detect_language(text: str) -> str:
     """Return "ur" (Urdu script), "roman_ur" (Roman Urdu), or "en" (default)."""
     value = text or ""
@@ -40,7 +60,11 @@ def detect_language(text: str) -> str:
         return "en"
 
     roman_urdu_hits = sum(1 for word in words if word in ROMAN_URDU_WORDS)
-    if roman_urdu_hits > 0 and roman_urdu_hits / len(words) >= 0.15:
+    english_hits = sum(1 for word in words if word in ENGLISH_WORDS)
+
+    # Roman Urdu needs both: enough Urdu words overall (15%), and at least as
+    # many of them as English words (a tie goes to Roman Urdu).
+    if roman_urdu_hits / len(words) >= 0.15 and roman_urdu_hits >= english_hits:
         return "roman_ur"
 
     return "en"
@@ -69,6 +93,7 @@ LANGUAGE_DIRECTIVES = {
 }
 
 
+# Returns the "answer in this language" instruction that goes to Gemini.
 def language_directive(text: str) -> str:
     """The directive line to prepend for whatever language `text` is in."""
     return LANGUAGE_DIRECTIVES[detect_language(text)]

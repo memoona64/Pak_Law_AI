@@ -48,18 +48,29 @@ FALLBACK_DICT = {
 # normalizes to, on every path (LLM success, offline fallback, or neither),
 # so the corpus's real wording rides along regardless of how the rest of the
 # query got normalized.
+KHULA_BRIDGE = "wife delegated right to divorce dissolve marriage otherwise than by talaq Muslim Family Laws Ordinance section 8"
+
+# Each spelling a user might type maps to the corpus wording. The Urdu-script
+# spelling matters: without it, "خلع لینے کا طریقہ کیا ہے؟" never got the
+# bridge, missed MFLO Section 8, and was answered "no information found"
+# while the same question in Roman Urdu was answered properly.
 KEYWORD_BRIDGES = {
-    "khula": "wife delegated right to divorce dissolve marriage otherwise than by talaq Muslim Family Laws Ordinance section 8",
+    "khula": KHULA_BRIDGE,
+    "خلع": KHULA_BRIDGE,
 }
 
 
+# Appends the corpus's own wording for terms the corpus never uses itself (e.g. khula).
 def _bridge_known_corpus_gaps(original_query: str, normalized_query: str) -> str:
-    lower_original = original_query.lower()
-    extras = [
-        bridge
-        for term, bridge in KEYWORD_BRIDGES.items()
-        if re.search(rf"\b{re.escape(term)}\b", lower_original)
-    ]
+    # Check the English rewrite too, not just what the user typed: the LLM
+    # rewrite turns other spellings (e.g. Urdu script) into "Khula", so this
+    # catches spellings that aren't listed above.
+    text_to_check = f"{original_query} {normalized_query}".lower()
+    extras = []
+    for term, bridge in KEYWORD_BRIDGES.items():
+        found = re.search(rf"\b{re.escape(term)}\b", text_to_check)
+        if found and bridge not in extras:  # add each bridge only once
+            extras.append(bridge)
     if not extras:
         return normalized_query
     return f"{normalized_query} {' '.join(extras)}"

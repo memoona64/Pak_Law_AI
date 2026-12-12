@@ -24,3 +24,17 @@ test('a single incidental Roman-Urdu-like word does not flip an English sentence
   // should keep a mostly-English sentence classified as English.
   assert.equal(detectLanguage('Is there a case called State ka versus someone'), 'en');
 });
+
+test('English words that are also Roman Urdu ("the", "main") do not flip English', () => {
+  assert.equal(detectLanguage('What are the grounds for khula?'), 'en');
+  assert.equal(detectLanguage('What is the main punishment for theft?'), 'en');
+});
+
+test('Roman Urdu using words that are also English ("is", "me", "to") stays Roman Urdu', () => {
+  assert.equal(detectLanguage('Is me kya saza hai?'), 'roman_ur');
+  assert.equal(detectLanguage('mujhe to nahi pata'), 'roman_ur');
+});
+
+test('Roman Urdu with a few English words mixed in stays Roman Urdu', () => {
+  assert.equal(detectLanguage('mera landlord mujhe ghar se nikal raha hai, is this legal?'), 'roman_ur');
+});

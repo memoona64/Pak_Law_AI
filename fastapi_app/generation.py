@@ -24,6 +24,14 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 MAX_CONTEXT_CHARS = 12000
 MAX_SUMMARY_CHARS = 8000
 
+# Shown when Gemini can't be reached (no key, quota used up, network error).
+# main.py compares against this to tell a failed retry from a real answer.
+GENERATION_UNAVAILABLE_MESSAGE = (
+    "A generated answer isn't available right now — see the matched legal "
+    "sources below. This is general legal information, not a substitute for "
+    "professional legal advice."
+)
+
 VALID_RISK_LEVELS = {"ok", "warn", "flag"}
 _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
 
@@ -89,8 +97,13 @@ def format_context(chunks) -> str:
     return "\n".join(parts)
 
 
-def generate_answer(query: str, chunks) -> str:
+# Asks Gemini to answer the question using only the retrieved law.
+def generate_answer(query: str, chunks, citations_to_avoid=None) -> str:
     """Take the user's question + retrieved chunks, ask Gemini for a grounded answer.
+
+    citations_to_avoid: used on a retry, when the first answer cited sections
+    that aren't in the retrieved law (e.g. ["section 1A"]). They're named in
+    the prompt so Gemini leaves them out the second time.
 
     Degrades gracefully instead of raising when generation is unavailable (no
     API key, quota exhausted, network error, etc.) — retrieval results are the
@@ -114,15 +127,20 @@ def generate_answer(query: str, chunks) -> str:
     directive = language_directive(query)
     prompt = f"{directive}\n\nUSER QUESTION:\n{query}\n\nRETRIEVED LEGAL CONTEXT:\n{context}"
 
+    if citations_to_avoid:
+        prompt += (
+            "\n\nCORRECTION: A previous draft of this answer cited "
+            + ", ".join(citations_to_avoid)
+            + ", which do NOT appear in the retrieved legal context above. "
+            "Do not mention them. Cite only Section/Article numbers that appear "
+            "in the retrieved legal context."
+        )
+
     try:
         return _generate(prompt, _generation_config)
     except Exception as exc:
         logger.warning("Gemini generation unavailable: %s", exc)
-        return (
-            "A generated answer isn't available right now — see the matched legal "
-            "sources below. This is general legal information, not a substitute for "
-            "professional legal advice."
-        )
+        return GENERATION_UNAVAILABLE_MESSAGE
 
 
 def _unparsed_clause(note: str) -> dict:

@@ -52,6 +52,28 @@ class KeywordBridgeTests(unittest.TestCase):
         normalized, _ = query_normalizer.normalize_query("khula ka procedure")
         self.assertIn("Muslim Family Laws Ordinance", normalized)
 
+    # The Urdu-script spelling used to miss the bridge, so Urdu khula questions never found MFLO Section 8.
+    def test_bridge_fires_for_khula_written_in_urdu_script(self):
+        normalized, _ = query_normalizer.normalize_query("خلع لینے کا طریقہ کیا ہے؟")
+        self.assertIn("otherwise than by talaq", normalized)
+
+    # If the LLM rewrite says "Khula", the bridge fires even when the user's own spelling isn't listed.
+    def test_bridge_fires_when_only_the_english_rewrite_mentions_khula(self):
+        bridged = query_normalizer._bridge_known_corpus_gaps(
+            "kholaa ka tareeqa", "Procedure for Khula under Muslim Family Laws Ordinance 1961"
+        )
+        self.assertIn("otherwise than by talaq", bridged)
+
+    # The bridge text is added once, even when both the question and its rewrite mention khula.
+    def test_bridge_is_added_only_once(self):
+        bridged = query_normalizer._bridge_known_corpus_gaps("خلع khula", "Khula procedure")
+        self.assertEqual(bridged.count("otherwise than by talaq"), 1)
+
+    # Urdu word-boundary check: "خلعت" (robe of honour) contains "خلع" but is unrelated.
+    def test_urdu_bridge_does_not_match_inside_another_word(self):
+        normalized, _ = query_normalizer.normalize_query("خلعت کیا ہوتی ہے")
+        self.assertNotIn("otherwise than by talaq", normalized)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -257,3 +257,6 @@ frontend/node_modules/
 # check_freshness.py --recheck downloads re-fetched PDFs here for comparison;
 # these must never end up staged in git.
 /data/tmp_recheck/
+
+# Local backups of .env files (they contain passwords)
+.env.backup*
