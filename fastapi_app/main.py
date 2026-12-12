@@ -22,7 +22,12 @@ from pydantic import BaseModel, Field
 
 from . import citation_verifier, doc_chunker, document_extraction, masking, search_service
 from .errors import DocumentExtractionError, ModelUnavailableError
-from .generation import analyze_clauses, generate_answer, summarize_document
+from .generation import (
+    GENERATION_UNAVAILABLE_MESSAGE,
+    analyze_clauses,
+    generate_answer,
+    summarize_document,
+)
 
 MAX_CLAUSES = 100
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -236,6 +241,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
+# Answers a legal question: find the law, have Gemini explain it, then check its citations.
 @app.post("/rag/query", response_model=QueryResponse)
 def rag_query(request: QueryRequest):
     if not request.query.strip():
@@ -267,13 +273,46 @@ def rag_query(request: QueryRequest):
     # answer citing law that was never retrieved is withheld, not shown.
     started = time.perf_counter()
     verification = citation_verifier.verify_citations(answer, chunks)
+
+    # Gemini occasionally slips in one citation that isn't in the retrieved
+    # law (seen: "Section 1A" in a theft answer whose other citations were all
+    # correct). Rather than withhold the whole answer straight away, retry
+    # ONCE, naming the bad citations so Gemini leaves them out.
+    #
+    # Logs show only the bad citations and the start of the question - never
+    # the full question or answer, since users ask about private matters
+    # (divorce, domestic violence) that shouldn't sit in server logs.
+    short_query = request.query[:60]
+    if verification["unverified"]:
+        bad_citations = [
+            f"{item['type']} {item['number']}" for item in verification["unverified"]
+        ]
+        logger.warning(
+            "Retrying answer: unverified citations %s for query starting %r",
+            bad_citations,
+            short_query,
+        )
+        retry_started = time.perf_counter()
+        retry_answer = generate_answer(request.query, chunks, citations_to_avoid=bad_citations)
+        timings["retry_generate_ms"] = round((time.perf_counter() - retry_started) * 1000, 1)
+        started += time.perf_counter() - retry_started  # keep verify_ms = checking time only
+
+        if retry_answer == GENERATION_UNAVAILABLE_MESSAGE:
+            # The retry itself failed (e.g. quota used up). Its fallback text
+            # has no citations, so checking it would wrongly "pass" - keep the
+            # first answer's failed check instead, so it's still blocked below.
+            logger.warning("Retry failed, so the first answer stays blocked")
+        else:
+            answer = retry_answer
+            verification = citation_verifier.verify_citations(answer, chunks)
+
     unsupported = citation_verifier.find_unsupported_claims(answer, chunks)
     blocked = bool(verification["unverified"])
     if blocked:
         logger.warning(
-            "Answer blocked: unverified citations %s for query %r",
+            "Answer blocked: unverified citations %s for query starting %r",
             verification["unverified"],
-            request.query,
+            short_query,
         )
         answer = (
             "This answer was withheld because it cited legal provisions that could not be "
